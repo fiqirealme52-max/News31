@@ -732,6 +732,54 @@ function drawTextBlock(
   return lines.length;
 }
 
+// Body with a red bold opening phrase (mals620 style): the lead words are
+// drawn in leadFont/RED, the rest in restFont/INK, wrapped as one flow.
+// `lead` must be a literal prefix of the body; `rest` is the remainder.
+function drawLeadBody(
+  cv: Canvas,
+  f: Fonts,
+  x: number,
+  y: number, // top of first line (baseline of first line = y + size)
+  size: number,
+  lineH: number,
+  maxW: number,
+  maxLines: number,
+  lead: string,
+  rest: string,
+  leadFont: Font,
+  restFont: Font
+): void {
+  const toks: { w: string; font: Font; color: RGB }[] = [];
+  for (const w of lead.split(/\s+/).filter(Boolean)) toks.push({ w, font: leadFont, color: RED });
+  for (const w of rest.split(/\s+/).filter(Boolean)) toks.push({ w, font: restFont, color: INK });
+  const spaceW = f.sans.measure(" ", size);
+  const lines: typeof toks[] = [];
+  let cur: typeof toks = [];
+  let curW = 0;
+  for (const t of toks) {
+    const tw = t.font.measure(t.w, size);
+    const add = cur.length ? spaceW + tw : tw;
+    if (cur.length && curW + add > maxW) {
+      lines.push(cur);
+      cur = [t];
+      curW = tw;
+    } else {
+      cur.push(t);
+      curW += add;
+    }
+  }
+  if (cur.length) lines.push(cur);
+  lines.slice(0, maxLines).forEach((ln, i) => {
+    let lx = x;
+    const by = y + size + i * lineH;
+    ln.forEach((t, j) => {
+      if (j > 0) lx += spaceW;
+      drawText(cv, t.font, t.w, lx, by, size, t.color);
+      lx += t.font.measure(t.w, size);
+    });
+  });
+}
+
 // ---------- world map (coarse equirectangular continents, lon/lat) ----------
 const CONTINENTS: Pt[][] = [
   // North America
@@ -846,6 +894,13 @@ const SCENES: Record<number, (cv: Canvas, f: Fonts, x: number, y: number, w: num
   1(cv, _f, x, y, w, h) {
     cv.rect(x, y, w, h, [16, 28, 54]);
     cv.rect(x, y + h * 0.62, w, h * 0.38, [24, 38, 68]);
+    // dusk gradient: sky lightens toward the horizon
+    cv.rect(x, y + h * 0.3, w, h * 0.16, [20, 34, 62]);
+    cv.rect(x, y + h * 0.46, w, h * 0.16, [26, 42, 72]);
+    // moon glow, upper right
+    cv.circle(x + w * 0.88, y + h * 0.2, 16, [40, 54, 86]);
+    cv.circle(x + w * 0.88, y + h * 0.2, 10, [232, 228, 205]);
+    cv.circle(x + w * 0.88, y + h * 0.2, 6, [250, 246, 225]);
     // stars (fixed positions)
     const stars: Pt[] = [[0.08, 0.1], [0.2, 0.06], [0.33, 0.14], [0.5, 0.07], [0.62, 0.16], [0.75, 0.08], [0.88, 0.15], [0.95, 0.05], [0.42, 0.2], [0.15, 0.24]];
     for (const [sx, sy] of stars) cv.circle(x + sx * w, y + sy * h, 1.2, [255, 255, 255]);
@@ -854,15 +909,24 @@ const SCENES: Record<number, (cv: Canvas, f: Fonts, x: number, y: number, w: num
     for (const [bx, bw, bh] of blds) {
       cv.rect(x + bx * w, y + h - bh * h, bw * w, bh * h, [38, 52, 78]);
     }
-    // lit windows (two rows)
-    for (let i = 0; i < 14; i++) {
+    // domed building + tall tower with antenna and red beacon
+    cv.rect(x + w * 0.72, y + h * 0.58, w * 0.08, h * 0.42, [42, 56, 84]);
+    cv.circle(x + w * 0.76, y + h * 0.58, 8, [52, 68, 98]);
+    cv.rect(x + w * 0.47, y + h * 0.38, w * 0.05, h * 0.62, [34, 48, 74]);
+    cv.rect(x + w * 0.492, y + h * 0.3, 2, h * 0.08, [120, 120, 120]);
+    cv.circle(x + w * 0.5, y + h * 0.3, 2, [255, 80, 60]);
+    // lit windows (three rows + tower windows)
+    for (let i = 0; i < 21; i++) {
       const wx = x + (0.05 + (i % 7) * 0.13) * w;
-      const wy = y + h * (0.55 + Math.floor(i / 7) * 0.08);
+      const wy = y + h * (0.5 + Math.floor(i / 7) * 0.08);
       cv.rect(wx, wy, 3, 4, [255, 200, 90]);
     }
     for (let i = 0; i < 7; i++) {
       const wx = x + (0.1 + i * 0.13) * w;
       cv.rect(wx, y + h * 0.42, 3, 4, [255, 210, 120]);
+    }
+    for (const wy of [0.44, 0.52, 0.6]) {
+      cv.rect(x + w * 0.485, y + h * wy, 3, 4, [255, 210, 120]);
     }
     // flag pole + half-mast Ukrainian flag
     const px = x + w * 0.22;
@@ -877,10 +941,17 @@ const SCENES: Record<number, (cv: Canvas, f: Fonts, x: number, y: number, w: num
     candle(cv, x + w * 0.62, y + h * 0.78, 10, 26, [240, 235, 220]);
     candle(cv, x + w * 0.68, y + h * 0.72, 9, 32, [235, 225, 200]);
     candle(cv, x + w * 0.74, y + h * 0.8, 10, 24, [245, 240, 225]);
-    for (let i = 0; i < 5; i++) {
-      candle(cv, x + w * (0.05 + i * 0.09), y + h * 0.86, 6, 14, [238, 232, 215]);
+    for (let i = 0; i < 7; i++) {
+      candle(cv, x + w * (0.05 + i * 0.075), y + h * 0.86, 6, 14, [238, 232, 215]);
+    }
+    // vigil crowd silhouettes in front of the candle glow
+    for (let i = 0; i < 4; i++) {
+      const px2 = x + w * (0.36 + i * 0.06);
+      cv.circle(px2, y + h * 0.84, 5, [12, 16, 26]);
+      cv.rect(px2 - 6, y + h * 0.89, 12, h * 0.11, [12, 16, 26]);
     }
     cv.ellipse(x + w * 0.68, y + h * 0.97, w * 0.16, 4, [255, 176, 32]);
+    cv.ellipse(x + w * 0.22, y + h * 0.97, w * 0.18, 3, [255, 176, 32]);
   },
   // 2 India — bank building + 6.00%
   2(cv, f, x, y, w, h) {
@@ -928,12 +999,40 @@ const SCENES: Record<number, (cv: Canvas, f: Fonts, x: number, y: number, w: num
     cv.rect(x + w * 0.62, y + h * 0.36, w * 0.02, h * 0.05, [30, 30, 34]);
     cv.rect(x + w * 0.66, y + h * 0.36, w * 0.02, h * 0.05, [30, 30, 34]);
     cv.rect(x + w * 0.52, y + h * 0.4, w * 0.05, h * 0.1, [240, 200, 60]);
+    // hull detail: waterline stripe, portholes, deck containers, funnel + smoke
+    cv.line(x + w * 0.07, y + h * 0.6, x + w * 0.7, y + h * 0.6, 1.5, [200, 200, 200]);
+    for (let i = 0; i < 6; i++) {
+      cv.circle(x + w * (0.16 + i * 0.09), y + h * 0.68, 2.2, [180, 190, 200]);
+    }
+    // containers on deck
+    const contCols: RGB[] = [[200, 60, 40], [40, 110, 160], [220, 180, 60]];
+    for (let i = 0; i < 3; i++) {
+      cv.rect(x + w * (0.08 + i * 0.13), y + h * 0.42, w * 0.11, h * 0.08, contCols[i]);
+    }
+    // funnel with black top + smoke column
+    cv.rect(x + w * 0.44, y + h * 0.36, w * 0.06, h * 0.14, [178, 52, 44]);
+    cv.rect(x + w * 0.44, y + h * 0.36, w * 0.06, h * 0.04, [30, 30, 34]);
+    cv.circle(x + w * 0.47, y + h * 0.3, 5, [150, 150, 150]);
+    cv.circle(x + w * 0.5, y + h * 0.22, 7, [165, 165, 165]);
+    // bow wave + anchor
+    cv.polyline([[x + w * 0.68, y + h * 0.78], [x + w * 0.72, y + h * 0.82], [x + w * 0.76, y + h * 0.78]], 1.5, [255, 255, 255]);
+    cv.circle(x + w * 0.68, y + h * 0.6, 2.5, [220, 220, 220]);
+    // distant tanker on the horizon + gulls
+    cv.fillPoly([[x + w * 0.02, y + h * 0.44], [x + w * 0.16, y + h * 0.44], [x + w * 0.14, y + h * 0.5], [x + w * 0.04, y + h * 0.5]], [90, 120, 140]);
+    cv.rect(x + w * 0.1, y + h * 0.38, w * 0.03, h * 0.06, [90, 120, 140]);
+    for (const [gx, gy] of [[0.42, 0.12], [0.5, 0.08]] as Pt[]) {
+      cv.line(x + w * gx, y + h * gy, x + w * (gx + 0.02), y + h * (gy - 0.02), 1.2, [60, 60, 60]);
+      cv.line(x + w * (gx + 0.02), y + h * (gy - 0.02), x + w * (gx + 0.04), y + h * gy, 1.2, [60, 60, 60]);
+    }
     // fire on the tanker deck + smoke
     flame(cv, x + w * 0.3, y + h * 0.5, 12);
     flame(cv, x + w * 0.36, y + h * 0.5, 9);
+    flame(cv, x + w * 0.42, y + h * 0.5, 7);
     cv.circle(x + w * 0.32, y + h * 0.38, 6, [120, 120, 120]);
     cv.circle(x + w * 0.36, y + h * 0.3, 8, [140, 140, 140]);
     cv.circle(x + w * 0.41, y + h * 0.22, 10, [160, 160, 160]);
+    cv.circle(x + w * 0.46, y + h * 0.15, 11, [170, 170, 170]);
+    cv.circle(x + w * 0.5, y + h * 0.1, 8, [180, 180, 180]);
     // US warship silhouette, right
     cv.fillPoly([[x + w * 0.78, y + h * 0.62], [x + w * 0.97, y + h * 0.62], [x + w * 0.94, y + h * 0.72], [x + w * 0.81, y + h * 0.72]], [90, 100, 110]);
     cv.rect(x + w * 0.85, y + h * 0.5, w * 0.05, h * 0.12, [90, 100, 110]);
@@ -1059,8 +1158,28 @@ const SCENES: Record<number, (cv: Canvas, f: Fonts, x: number, y: number, w: num
     // overhead wires
     cv.line(x, y + h * 0.12, x + w, y + h * 0.12, 1, [120, 110, 100]);
     cv.line(x, y + h * 0.18, x + w, y + h * 0.18, 1, [120, 110, 100]);
+    // station canopy + pillars
+    cv.rect(x, y + h * 0.02, w, h * 0.08, [150, 40, 40]);
+    cv.rect(x, y + h * 0.1, w, h * 0.02, [120, 30, 30]);
+    for (const px of [0.06, 0.5, 0.94]) {
+      cv.rect(x + w * px, y + h * 0.12, 3, h * 0.6, [90, 80, 70]);
+    }
+    // hanging clock under the canopy
+    cv.circle(x + w * 0.5, y + h * 0.2, 7, [40, 40, 40]);
+    cv.circle(x + w * 0.5, y + h * 0.2, 5.5, [250, 245, 235]);
+    cv.line(x + w * 0.5, y + h * 0.2, x + w * 0.5, y + h * 0.2 - 4, 1.2, [40, 40, 40]);
+    cv.line(x + w * 0.5, y + h * 0.2, x + w * 0.5 + 3, y + h * 0.2 + 1, 1.2, [40, 40, 40]);
+    // departure board, left (dark board, pale lines)
+    cv.rect(x + w * 0.02, y + h * 0.16, w * 0.18, h * 0.14, [30, 30, 34]);
+    cv.line(x + w * 0.04, y + h * 0.2, x + w * 0.18, y + h * 0.2, 1.2, [220, 220, 200]);
+    cv.line(x + w * 0.04, y + h * 0.24, x + w * 0.15, y + h * 0.24, 1.2, [220, 220, 200]);
+    cv.line(x + w * 0.04, y + h * 0.28, x + w * 0.12, y + h * 0.28, 1.2, [200, 60, 50]);
     // platform
     cv.rect(x, y + h * 0.86, w, h * 0.14, [180, 170, 150]);
+    // sleepers between the rails
+    for (let i = 0; i < 12; i++) {
+      cv.rect(x + w * (0.02 + i * 0.08), y + h * 0.72, 3, h * 0.08, [120, 110, 100]);
+    }
     // rails
     cv.rect(x, y + h * 0.72, w, 2, [90, 80, 70]);
     cv.rect(x, y + h * 0.8, w, 2, [90, 80, 70]);
@@ -1072,16 +1191,34 @@ const SCENES: Record<number, (cv: Canvas, f: Fonts, x: number, y: number, w: num
     const ty = y + h * 0.3;
     cv.rect(x + w * 0.04, ty, w * 0.62, h * 0.38, [196, 40, 40]);
     cv.rect(x + w * 0.04, ty, w * 0.62, h * 0.08, [150, 25, 25]);
-    for (let i = 0; i < 3; i++) {
-      cv.rect(x + w * (0.1 + i * 0.18), ty + h * 0.13, w * 0.12, h * 0.14, [220, 235, 240]);
+    // roof vents
+    cv.rect(x + w * 0.2, ty - 3, w * 0.08, 3, [120, 20, 20]);
+    cv.rect(x + w * 0.44, ty - 3, w * 0.08, 3, [120, 20, 20]);
+    for (let i = 0; i < 4; i++) {
+      cv.rect(x + w * (0.1 + i * 0.13), ty + h * 0.13, w * 0.09, h * 0.14, [220, 235, 240]);
     }
-    for (let i = 0; i < 3; i++) cv.circle(x + w * (0.12 + i * 0.2), ty + h * 0.44, 4, [25, 25, 25]);
+    // doors between the windows
+    for (const dx of [0.195, 0.455]) {
+      cv.rect(x + w * dx, ty + h * 0.11, w * 0.03, h * 0.3, [150, 25, 25]);
+      cv.line(x + w * (dx + 0.015), ty + h * 0.11, x + w * (dx + 0.015), ty + h * 0.41, 1, [220, 235, 240]);
+    }
+    // headlight at the front
+    cv.circle(x + w * 0.64, ty + h * 0.32, 3, [255, 240, 180]);
+    for (let i = 0; i < 4; i++) cv.circle(x + w * (0.12 + i * 0.16), ty + h * 0.44, 4, [25, 25, 25]);
     // prohibition sign
     const cx = x + w * 0.8;
     const cy = y + h * 0.42;
     cv.circle(cx, cy, 20, [196, 30, 30]);
     cv.circle(cx, cy, 15, [255, 255, 255]);
     cv.line(cx - 12, cy + 10, cx + 12, cy - 10, 4, [196, 30, 30]);
+    // waiting crowd on the platform + luggage
+    for (let i = 0; i < 4; i++) {
+      const px = x + w * (0.7 + i * 0.07);
+      cv.circle(px, y + h * 0.74, 4.5, [40, 35, 30]);
+      cv.rect(px - 5, y + h * 0.79, 10, h * 0.07, [60, 55, 50]);
+    }
+    cv.rect(x + w * 0.68, y + h * 0.8, 8, 6, [120, 60, 40]);
+    cv.rect(x + w * 0.9, y + h * 0.81, 8, 6, [40, 60, 100]);
   },
   // 8 Sydney heat — sun + thermometer
   8(cv, f, x, y, w, h) {
@@ -1214,10 +1351,10 @@ const SCENES: Record<number, (cv: Canvas, f: Fonts, x: number, y: number, w: num
     // gridline above the axis + "0" label on the axis
     cv.line(ax, y + h * 0.31, x + w * 0.94, y + h * 0.31, 1, [210, 210, 200]);
     drawText(cv, f.sans, "0", x + w * 0.03, ay + 3, 8, INK);
-    // expected bar (tall, grey)
+    // expected bar (tall, grey); value inside the bar so the top badge can't cover it
     const bx1 = x + w * 0.2;
     cv.rect(bx1, y + h * 0.24, w * 0.24, ay - (y + h * 0.24), [170, 175, 180]);
-    drawText(cv, f.sansBold, "+90,000", bx1 + w * 0.12, y + h * 0.2, 10, INK, { align: "center" });
+    drawText(cv, f.sansBold, "+90,000", bx1 + w * 0.12, y + h * 0.44, 10, INK, { align: "center" });
     drawText(cv, f.sans, "expected", bx1 + w * 0.12, y + h * 0.97, 8.5, INK, { align: "center" });
     // actual bar (below axis, red) with the value inside it
     const bx2 = x + w * 0.6;
@@ -1296,6 +1433,7 @@ interface CardData {
   kicker: string;
   headline: string;
   body: string;
+  lead: string; // red bold opening phrase — literal prefix of body (mals620 style)
   source: string;
   badge: "CONFIRMED" | "OFFICIAL" | "CLAIM" | "TODAY";
   chip: string; // data chip, top-right of the card (mals620 style)
@@ -1313,6 +1451,7 @@ const LEAD: CardData & { why: string; strip: string; chips: [string, RGB][] } = 
   kicker: "UKRAINE · WAR",
   headline: "Kyiv holds a day of mourning for 13 killed",
   body: "Flags at half-mast and entertainment cancelled after Russian strikes on 2–3 Dec hit homes and the Obolon shopping centre.",
+  lead: "Flags at half-mast and entertainment cancelled",
   why: "13 civilians were killed in two days of strikes on the capital.",
   strip: "13 KILLED · FLAGS AT HALF-MAST · OBOLON MALL HIT",
   chips: [["13 KILLED", RED], ["2–3 DEC STRIKES", NAVY], ["OBOLON MALL HIT", INK]],
@@ -1322,18 +1461,18 @@ const LEAD: CardData & { why: string; strip: string; chips: [string, RGB][] } = 
 };
 
 const CARDS: CardData[] = [
-  { n: 2, kicker: "INDIA · ECONOMY", headline: "India surprises with a half-point rate hike", body: "Reserve Bank lifts the repo rate to 6.00% from 5.50%; inflation tops the 6% ceiling.", source: "RBI · Reuters · Business Standard", badge: "OFFICIAL", chip: "REPO 6.00%" },
-  { n: 3, kicker: "IRAN · STRAIT OF HORMUZ", headline: "Iran says more tankers hit sea mines", body: "Amid a US naval blockade of Iranian ports. No ship named; not independently verified.", source: "IRGC via Al Jazeera · CBS · CENTCOM", badge: "CLAIM", chip: "NO SHIP NAMED" },
-  { n: 4, kicker: "N. KOREA · CHINA", headline: "Kim back home by train at dawn", body: "Returns from his first state visit to China, travelling by rail through the night.", source: "KCNA · Reuters", badge: "OFFICIAL", chip: "FIRST STATE VISIT" },
-  { n: 5, kicker: "PHILIPPINES · POLITICS", headline: "Sara Duterte takes the stand", body: "The vice-president testifies at her own impeachment trial in Manila.", source: "Philstar · Nikkei", badge: "CONFIRMED", chip: "IMPEACHMENT TRIAL" },
-  { n: 6, kicker: "SAUDI ARABIA · YEMEN", headline: "Saudis down Houthi missile", body: "Intercepted over Riyadh for a second night running, the coalition says.", source: "SPA · Gulf News", badge: "OFFICIAL", chip: "2ND NIGHT RUNNING" },
-  { n: 7, kicker: "ITALY · LABOUR", headline: "24-hour general strike stops trains", body: "Grassroots unions halt rail services; flights are also disrupted nationwide.", source: "Transport Ministry", badge: "OFFICIAL", chip: "TRAINS HALTED" },
-  { n: 8, kicker: "AUSTRALIA · WEATHER", headline: "Sydney's first big heatwave", body: "Total fire ban in force; 41.7°C recorded at Sydney Airport by 2pm.", source: "BoM · Reuters", badge: "CONFIRMED", chip: "41.7°C" },
-  { n: 9, kicker: "UNITED STATES · TECH", headline: "AI stocks slide on OpenAI report", body: "WSJ: revenue is running ~20% below its internal target.", source: "WSJ · Reuters", badge: "CONFIRMED", chip: "−20% REVENUE" },
-  { n: 10, kicker: "S. KOREA · MARKETS", headline: "Kospi soars, then tumbles", body: "Up 21% from its November low, then closes down 5% on the day.", source: "Yonhap · Reuters", badge: "CONFIRMED", chip: "−5% AT CLOSE" },
-  { n: 11, kicker: "UNITED STATES · JOBS", headline: "US payrolls shrink by 6,000", body: "Forecast was +90,000; the jobless rate stands at 4.0%.", source: "BLS · CNBC", badge: "OFFICIAL", chip: "−6,000 JOBS" },
-  { n: 12, kicker: "UGANDA · CULTURE", headline: "Kampala's farewell to Chameleone", body: "Requiem mass and a free tribute concert for the singer.", source: "Monitor · NTV", badge: "TODAY", chip: "REQUIEM MASS" },
-  { n: 13, kicker: "URUGUAY · MERCOSUR", headline: "Mercosur summit in Montevideo", body: "Milei and Lula are due to meet amid the bloc's disputes.", source: "Reuters · MercoPress", badge: "TODAY", chip: "MILEI MEETS LULA" },
+  { n: 2, kicker: "INDIA · ECONOMY", headline: "India surprises with a half-point rate hike", body: "Reserve Bank lifts the repo rate to 6.00% from 5.50%; inflation tops the 6% ceiling.", lead: "Reserve Bank lifts", source: "RBI · Reuters · Business Standard", badge: "OFFICIAL", chip: "REPO 6.00%" },
+  { n: 3, kicker: "IRAN · STRAIT OF HORMUZ", headline: "Iran says more tankers hit sea mines", body: "Amid a US naval blockade of Iranian ports. No ship named; not independently verified.", lead: "Amid a US naval blockade", source: "IRGC via Al Jazeera · CBS · CENTCOM", badge: "CLAIM", chip: "NO SHIP NAMED" },
+  { n: 4, kicker: "N. KOREA · CHINA", headline: "Kim back home by train at dawn", body: "Returns from his first state visit to China, travelling by rail through the night.", lead: "Returns from his first state visit", source: "KCNA · Reuters", badge: "OFFICIAL", chip: "FIRST STATE VISIT" },
+  { n: 5, kicker: "PHILIPPINES · POLITICS", headline: "Sara Duterte takes the stand", body: "The vice-president testifies at her own impeachment trial in Manila.", lead: "The vice-president testifies", source: "Philstar · Nikkei", badge: "CONFIRMED", chip: "IMPEACHMENT TRIAL" },
+  { n: 6, kicker: "SAUDI ARABIA · YEMEN", headline: "Saudis down Houthi missile", body: "Intercepted over Riyadh for a second night running, the coalition says.", lead: "Intercepted over Riyadh", source: "SPA · Gulf News", badge: "OFFICIAL", chip: "2ND NIGHT RUNNING" },
+  { n: 7, kicker: "ITALY · LABOUR", headline: "24-hour general strike stops trains", body: "Grassroots unions halt rail services; flights are also disrupted nationwide.", lead: "Grassroots unions halt rail services;", source: "Transport Ministry", badge: "OFFICIAL", chip: "TRAINS HALTED" },
+  { n: 8, kicker: "AUSTRALIA · WEATHER", headline: "Sydney's first big heatwave", body: "Total fire ban in force; 41.7°C recorded at Sydney Airport by 2pm.", lead: "Total fire ban in force;", source: "BoM · Reuters", badge: "CONFIRMED", chip: "41.7°C" },
+  { n: 9, kicker: "UNITED STATES · TECH", headline: "AI stocks slide on OpenAI report", body: "WSJ: revenue is running ~20% below its internal target.", lead: "WSJ: revenue is running ~20% below", source: "WSJ · Reuters", badge: "CONFIRMED", chip: "−20% REVENUE" },
+  { n: 10, kicker: "S. KOREA · MARKETS", headline: "Kospi soars, then tumbles", body: "Up 21% from its November low, then closes down 5% on the day.", lead: "Up 21% from its November low,", source: "Yonhap · Reuters", badge: "CONFIRMED", chip: "−5% AT CLOSE" },
+  { n: 11, kicker: "UNITED STATES · JOBS", headline: "US payrolls shrink by 6,000", body: "Forecast was +90,000; the jobless rate stands at 4.0%.", lead: "Forecast was +90,000;", source: "BLS · CNBC", badge: "OFFICIAL", chip: "−6,000 JOBS" },
+  { n: 12, kicker: "UGANDA · CULTURE", headline: "Kampala's farewell to Chameleone", body: "Requiem mass and a free tribute concert for the singer.", lead: "Requiem mass and a free tribute concert", source: "Monitor · NTV", badge: "TODAY", chip: "REQUIEM MASS" },
+  { n: 13, kicker: "URUGUAY · MERCOSUR", headline: "Mercosur summit in Montevideo", body: "Milei and Lula are due to meet amid the bloc's disputes.", lead: "Milei and Lula are due to meet", source: "Reuters · MercoPress", badge: "TODAY", chip: "MILEI MEETS LULA" },
 ];
 
 const ALSO_ON: [number, string, string][] = [
@@ -1457,7 +1596,7 @@ function drawPage(cv: Canvas, f: Fonts) {
     drawText(cv, f.sansBold, chip, leadChipX + cw / 2, leadY + 110, 10, [255, 255, 255], { align: "center" });
     leadChipX += cw + 6;
   }
-  drawTextBlock(cv, f.sansBold, LEAD.body, tx, leadY + 114, 12, 13.5, 340, INK, 3);
+  drawLeadBody(cv, f, tx, leadY + 114, 12, 13.5, 340, 3, LEAD.lead, LEAD.body.slice(LEAD.lead.length), f.sansBold, f.sansBold);
   drawText(cv, f.sansBold, "WHY IT MATTERS", tx, leadY + 170, 11, RED);
   drawTextBlock(cv, f.sans, LEAD.why, tx, leadY + 174, 12, 12.5, 340, INK, 2);
   drawText(cv, f.sans, LEAD.source, tx, leadY + 208, 10.5, INK);
@@ -1511,7 +1650,7 @@ function drawPage(cv: Canvas, f: Fonts) {
     hlines.slice(0, 2).forEach((ln, i) => {
       drawText(cv, f.serif, ln, x + 8, y + 101 + i * 18.5, hs, INK);
     });
-    drawTextBlock(cv, f.sans, c.body, x + 8, y + 123, 11.5, 12.5, cardW - 16, INK, 2);
+    drawLeadBody(cv, f, x + 8, y + 123, 11.5, 12.5, cardW - 16, 2, c.lead, c.body.slice(c.lead.length), f.sansBold, f.sans);
     drawText(cv, f.sans, c.source, x + 8, y + 157, 9.5, INK);
   });
 
